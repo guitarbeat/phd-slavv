@@ -17,7 +17,7 @@ NeuroVASC/
 ```
 
 Each discovery link targets `../../../../.agents/skills/<skill-name>`.
-Use the existing [workspace recovery procedure](../../../../setup/recovery/README.md)
+Use the existing [workspace recovery procedure](../../../phd-research/workspace/setup/recovery/README.md)
 to restore the workspace and its separate skills bundle. A SLAVV Git pull alone
 cannot restore that independent library. The recovery guide is an external
 workspace dependency and is unavailable in a standalone clone too.
@@ -27,6 +27,7 @@ available and Git checks out actual links; plain files containing link text do
 not provide skill discovery. This migration was verified on macOS, not Windows
 or CI.
 
-From the restored NeuroVASC root, run `./setup/check-in.sh --skills` to verify
+From the restored NeuroVASC root, run
+`./repos/phd-research/workspace/setup/check-in.sh --skills` to verify
 canonical resources and discovery identities. Do not recreate vendored copies
 to work around a missing shared library.
