@@ -104,8 +104,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/UTFOIL/phd-slavv"
-Repository = "https://github.com/UTFOIL/phd-slavv"
+Homepage = "https://github.com/guitarbeat/phd-slavv"
+Repository = "https://github.com/guitarbeat/phd-slavv"
 
 [project.scripts]
 slavv-app = "slavv_python.interface.streamlit.launcher:main"
