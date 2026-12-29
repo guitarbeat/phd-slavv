@@ -6,16 +6,49 @@ from pathlib import Path
 from typing import Any
 
 from slavv_python.analytics.parity.proof.exact_proof_contract import EXACT_STAGE_ORDER
+from slavv_python.engine.constants import (
+    CROP_GUARD_RUN_NAME as CROP_GUARD_RUN_NAME,
+)
+from slavv_python.engine.constants import (
+    CROP_TIF_NAME as CROP_TIF_NAME,
+)
+from slavv_python.engine.constants import (
+    EXPERIMENT_PARAMS_DIR as EXPERIMENT_PARAMS_DIR,
+)
+from slavv_python.engine.constants import (
+    EXPERIMENT_REFS_DIR as EXPERIMENT_REFS_DIR,
+)
+from slavv_python.engine.constants import (
+    HISTORICAL_CLAIM_RUN_NAME as HISTORICAL_CLAIM_RUN_NAME,
+)
+from slavv_python.engine.constants import (
+    METADATA_DIR as METADATA_DIR,
+)
+from slavv_python.engine.constants import (
+    PHASE1_CLAIM_RUN_NAME as PHASE1_CLAIM_RUN_NAME,
+)
+from slavv_python.engine.constants import (
+    PROTECTED_DEST_NAME_SET as PROTECTED_DEST_NAME_SET,
+)
+from slavv_python.engine.constants import (
+    PROTECTED_DEST_NAMES as PROTECTED_DEST_NAMES,
+)
+from slavv_python.engine.constants import (
+    STRETCH_CROP_DEST_NAME as STRETCH_CROP_DEST_NAME,
+)
+from slavv_python.engine.constants import (
+    VALIDATED_PARAMS_PATH as VALIDATED_PARAMS_PATH,
+)
+from slavv_python.engine.constants import (
+    WRITER_LEASE_PATH as WRITER_LEASE_PATH,
+)
 
 # Directory structure constants
 ANALYSIS_DIR = Path("03_Analysis")
 ANALYSIS_TABLES_DIR = ANALYSIS_DIR / "tables"
 CHECKPOINTS_DIR = Path("02_Output") / "python_results" / "checkpoints"
-EXPERIMENT_REFS_DIR = Path("00_Refs")
-EXPERIMENT_PARAMS_DIR = Path("01_Params")
 HASHES_DIR = ANALYSIS_DIR / "hashes"
 NORMALIZED_DIR = ANALYSIS_DIR / "normalized"
-METADATA_DIR = Path("99_Metadata")
 
 # Manifest and index paths
 RUN_MANIFEST_PATH = METADATA_DIR / "run_manifest.json"
@@ -47,7 +80,6 @@ RUN_SNAPSHOT_PATH = METADATA_DIR / "run_snapshot.json"
 EXPERIMENT_PROVENANCE_PATH = METADATA_DIR / "experiment_provenance.json"
 SUMMARY_JSON_PATH = ANALYSIS_DIR / "experiment_summary.json"
 SUMMARY_TEXT_PATH = ANALYSIS_DIR / "experiment_summary.txt"
-VALIDATED_PARAMS_PATH = METADATA_DIR / "validated_params.json"
 CANDIDATE_COVERAGE_JSON_PATH = ANALYSIS_DIR / "candidate_coverage.json"
 CANDIDATE_COVERAGE_TEXT_PATH = ANALYSIS_DIR / "candidate_coverage.txt"
 CANDIDATE_PROGRESS_JSONL_PATH = ANALYSIS_DIR / "candidate_progress.jsonl"
@@ -57,7 +89,6 @@ PARITY_JOB_MANIFEST_PATH = METADATA_DIR / "parity_job.json"
 PARITY_JOB_PID_PATH = METADATA_DIR / "parity_job.pid"
 PARITY_JOB_STDOUT_PATH = METADATA_DIR / "parity_job.out.log"
 PARITY_JOB_STDERR_PATH = METADATA_DIR / "parity_job.err.log"
-WRITER_LEASE_PATH = METADATA_DIR / "writer_lease.json"
 RELEASE_EVIDENCE_PATH = ANALYSIS_DIR / "release_evidence.json"
 
 # Parameter paths
@@ -71,26 +102,15 @@ DEFAULT_MEMORY_SAFETY_FRACTION = 0.8
 EDGE_CANDIDATE_AUDIT_PATH = Path("04_Edges") / "candidate_audit.json"
 
 # Live dests (freeze JSON do_not_overwrite) vs writer blocklist. Do not equate.
-PHASE1_CLAIM_RUN_NAME = "canonical_full_v18"
-HISTORICAL_CLAIM_RUN_NAME = "canonical_full_v16"
-CROP_GUARD_RUN_NAME = "crop_M_exact_v3"
-STRETCH_CROP_DEST_NAME = "crop_M_stretch_engine_v2"
+# Canonical definitions live in slavv_python.engine.constants and are re-exported above.
 LIVE_DEST_NAMES: tuple[str, ...] = (
     PHASE1_CLAIM_RUN_NAME,
     CROP_GUARD_RUN_NAME,
     STRETCH_CROP_DEST_NAME,
 )
-PROTECTED_DEST_NAMES: tuple[str, ...] = (
-    PHASE1_CLAIM_RUN_NAME,
-    HISTORICAL_CLAIM_RUN_NAME,
-    CROP_GUARD_RUN_NAME,
-    STRETCH_CROP_DEST_NAME,
-)
-PROTECTED_DEST_NAME_SET = frozenset(PROTECTED_DEST_NAMES)
 STRETCH_CROP_ORACLE_ID = "180709_E_crop_M_v2"
 FULL_ORACLE_ID = "180709_E_full_v2"
 CROP_ORIGINAL_HANDLE = "original_180709_E_crop_M"
-CROP_TIF_NAME = "180709_E_crop_M.tif"
 ORACLE_180709_RUNS_DIR = Path("workspace") / "runs" / "oracle_180709_E"
 
 # Experiment Root files that must exist on disk for Certification clone

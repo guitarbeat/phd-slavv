@@ -21,7 +21,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from slavv_python.analytics.parity.constants import PROTECTED_DEST_NAME_SET
+from slavv_python.engine.constants import PROTECTED_DEST_NAME_SET
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +166,7 @@ def refuse_matlab_only_energy_checkpoint_as_stretch_success() -> None:
 
 
 # E14 / stretch writers must never overwrite these dest names (plan R10 / R14).
-# Public alias; canonical set is analytics.parity.constants.PROTECTED_DEST_NAME_SET.
+# Public alias; canonical set is engine.constants.PROTECTED_DEST_NAME_SET.
 PROTECTED_STRETCH_DEST_NAMES = PROTECTED_DEST_NAME_SET
 
 

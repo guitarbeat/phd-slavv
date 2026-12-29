@@ -14,22 +14,12 @@ from pathlib import Path
 from typing import Any
 
 from slavv_python.analytics.parity.constants import PHASE1_CLAIM_RUN_NAME
-
-
-class StretchStatus(str, Enum):
-    """Authoritative stretch progress / failure taxonomy (KTD5)."""
-
-    STRETCH_NOT_STARTED = "stretch_not_started"
-    FLOAT_PATH_BUILDING = "float_path_building"
-    INCOMPLETE_INFRA = "incomplete_infra"
-    CROP_ENERGY_RUNNING = "crop_energy_running"
-    BLOCKED_FLOAT_PATH = "blocked_float_path"
-    CROP_ENERGY_PASSED = "crop_energy_passed"
-    INCOMPLETE_DISCRETE = "incomplete_discrete"
-    FULL_REFUSED = "full_refused"
-    FULL_RUNNING = "full_running"
-    INCOMPLETE_AT_FULL = "incomplete_at_full"
-    STRETCH_COMPLETE = "stretch_complete"
+from slavv_python.engine.constants import (
+    INTERPRET_INCOMPLETE_INFRA as INTERPRET_INCOMPLETE_INFRA,
+)
+from slavv_python.engine.constants import (
+    StretchStatus as StretchStatus,
+)
 
 
 class StretchFieldSet(str, Enum):
@@ -52,7 +42,6 @@ UNLOCK_SCHEMA_VERSION = 1
 STATUS_SCHEMA_VERSION = 1
 UNLOCK_FILENAME = "stretch_crop_unlock.json"
 STATUS_FILENAME = "stretch_status.json"
-INTERPRET_INCOMPLETE_INFRA = StretchStatus.INCOMPLETE_INFRA.value
 
 
 @dataclass(frozen=True)

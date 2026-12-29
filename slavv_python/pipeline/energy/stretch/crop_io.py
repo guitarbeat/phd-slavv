@@ -1,6 +1,6 @@
 """Shared crop TIFF / params IO for stretch isolation operators.
 
-Path names live in ``slavv_python.analytics.parity.constants``. Isolation
+Path names live in ``slavv_python.engine.constants``. Isolation
 probes import these helpers instead of copying dest lookup.
 """
 
@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from slavv_python.analytics.parity.constants import (
+from slavv_python.engine.constants import (
     CROP_TIF_NAME,
     EXPERIMENT_PARAMS_DIR,
     EXPERIMENT_REFS_DIR,

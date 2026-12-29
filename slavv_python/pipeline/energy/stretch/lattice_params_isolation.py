@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from slavv_python.analytics.parity.proof.stretch import (
+from slavv_python.engine.constants import (
     INTERPRET_INCOMPLETE_INFRA,
     StretchStatus,
 )

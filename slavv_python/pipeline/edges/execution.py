@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from slavv_python.engine.hooks import TimingWriter, get_edge_telemetry_hooks
 from slavv_python.engine.state.io import atomic_joblib_dump, atomic_write_json
 from slavv_python.pipeline.edges.candidate_manifest import CandidateManifest, candidate_as_payload
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class EdgeExecutionArtifacts:
@@ -21,10 +25,12 @@ class EdgeExecutionArtifacts:
         *,
         authorized: bool,
         timing_authorized: bool = False,
+        timing_writer: TimingWriter | None = None,
     ) -> None:
         self._artifact_path = artifact_path
         self.authorized = authorized
         self.timing_authorized = timing_authorized
+        self._timing_writer = timing_writer
 
     def write_candidates(self, manifest: CandidateManifest, audit: dict[str, Any]) -> None:
         """Persist the Candidate Set and its audit when the writer is authorized."""
@@ -39,9 +45,13 @@ class EdgeExecutionArtifacts:
     def write_timing(self, payload: dict[str, Any]) -> None:
         """Persist the durable split timing artifact."""
         if self.timing_authorized:
-            from slavv_python.analytics.performance.edge_timing import write_edge_timing
-
-            write_edge_timing(self._artifact_path("phase2_edges_split.json"), payload)
+            writer = (
+                self._timing_writer
+                if self._timing_writer is not None
+                else get_edge_telemetry_hooks().write_timing
+            )
+            target: Path = self._artifact_path("phase2_edges_split.json")
+            writer(target, payload)
 
     def write_final(
         self,

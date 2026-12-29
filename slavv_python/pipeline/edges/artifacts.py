@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from typing_extensions import Protocol, runtime_checkable
 
+from slavv_python.engine.hooks import get_edge_candidate_persistence_factory
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -45,15 +48,17 @@ def resolve_edge_candidate_persistence(
     params: dict[str, Any],
     *,
     use_frontier: bool,
+    parity_factory: Callable[[], EdgeCandidatePersistence] | None = None,
 ) -> EdgeCandidatePersistence:
     """Return parity checkpoint writer only for exact-route frontier resumable runs."""
     if not use_frontier or not bool(params.get("comparison_exact_network", False)):
         return NO_OP_EDGE_CANDIDATE_PERSISTENCE
-    from slavv_python.analytics.parity.probes.edge_artifacts import (
-        ParityEdgeCandidatePersistence,
+    factory = (
+        parity_factory if parity_factory is not None else get_edge_candidate_persistence_factory()
     )
-
-    return ParityEdgeCandidatePersistence()
+    if factory is None:
+        return NO_OP_EDGE_CANDIDATE_PERSISTENCE
+    return cast("EdgeCandidatePersistence", factory())
 
 
 __all__ = [
