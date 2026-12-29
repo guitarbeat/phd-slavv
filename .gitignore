@@ -203,6 +203,9 @@ comparisons/
 # Generated search index
 index.jsonl
 
+# Local gitignored bulk/binary scratch and recovery snapshots
+/work/
+
 # Exclude external from scans. Vectorization-Public is the GitHub MATLAB submodule.
 # neurovasc-db stays a local catalog (url D:/db in .gitmodules; not clone-required).
 external/*
