@@ -5,13 +5,9 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
-from slavv_python.analytics.parity.constants import (
-    EXPERIMENT_PROVENANCE_PATH,
-    METADATA_DIR,
-    RUN_MANIFEST_PATH,
-)
+from slavv_python.analytics.parity.constants import METADATA_DIR
 from slavv_python.analytics.parity.oracle.oracle_artifacts import ensure_oracle_artifacts
 from slavv_python.analytics.parity.oracle.params_audit import (
     load_params_file,
@@ -28,9 +24,6 @@ from slavv_python.analytics.parity.oracle.promotion import (
 )
 from slavv_python.analytics.parity.oracle.surfaces import (
     copy_source_surface,
-    ensure_dest_run_layout,
-    load_dataset_surface,
-    load_oracle_surface,
     resolve_input_file,
     validate_source_run_surface,
     write_run_manifest,
@@ -53,18 +46,13 @@ from slavv_python.analytics.parity.proof.stretch import (
     gate_full_stretch_entry,
 )
 from slavv_python.analytics.parity.runs.bootstrap import (
-    _copy_exact_bootstrap_refs,
-    _finalize_init_exact_run,
-    _reorient_exact_input_volume,
-    _resolve_existing_init_exact_run,
-    derive_exact_params_from_oracle,
+    init_exact_run,
     maybe_sync_exact_vertex_checkpoint,
 )
 from slavv_python.analytics.parity.runs.launch_prepare import LaunchPreparationError
 from slavv_python.analytics.parity.runs.preflight import (
     render_exact_preflight_report,
     run_exact_preflight,
-    run_exact_preflight_for_surfaces,
 )
 from slavv_python.analytics.parity.runs.resume import resume_exact_run
 from slavv_python.analytics.parity.runs.writer_session import (
@@ -73,7 +61,6 @@ from slavv_python.analytics.parity.runs.writer_session import (
 )
 from slavv_python.analytics.parity.utils import (
     fingerprint_file,
-    now_iso,
     write_json_with_hash,
 )
 from slavv_python.analytics.performance.energy_n_jobs import resolve_cli_n_jobs
@@ -328,133 +315,15 @@ def handle_promote_report(args: argparse.Namespace) -> None:
 
 def handle_init_exact_run(args: argparse.Namespace) -> None:
     """Initialize a fresh run root for an exact parity experiment."""
-    dataset_surface = load_dataset_surface(Path(args.dataset_root))
-    oracle_root = Path(args.oracle_root).expanduser().resolve() if args.oracle_root else None
-    oracle_surface = load_oracle_surface(oracle_root)
-
-    if oracle_surface.dataset_hash and oracle_surface.dataset_hash != dataset_surface.dataset_hash:
-        raise ValueError(
-            f"dataset and oracle hashes do not match: {dataset_surface.dataset_hash} != {oracle_surface.dataset_hash}"
-        )
-
-    dest_run_root = Path(args.dest_run_root).expanduser().resolve()
-    params, selected_settings_paths, _selected_settings_payloads = derive_exact_params_from_oracle(
-        oracle_surface
-    )
-    params["energy_storage_format"] = str(args.energy_storage_format).strip()
-
-    init_resolution = _resolve_existing_init_exact_run(
-        dest_run_root=dest_run_root,
-        dataset_surface=dataset_surface,
-        oracle_surface=oracle_surface,
+    manifest_path = init_exact_run(
+        Path(args.dest_run_root),
+        dataset_root=Path(args.dataset_root),
+        oracle_root=Path(args.oracle_root) if args.oracle_root else None,
         stop_after=args.stop_after,
+        energy_storage_format=str(args.energy_storage_format).strip(),
         allow_resume=bool(getattr(args, "resume", False)),
+        memory_safety_fraction=float(getattr(args, "memory_safety_fraction", 0.8)),
+        force=bool(getattr(args, "force", False)),
+        skip_preflight=bool(getattr(args, "skip_preflight", False)),
     )
-
-    if init_resolution == "resume_pipeline":
-        resume_exact_run(
-            dest_run_root,
-            dataset_root=Path(args.dataset_root) if getattr(args, "dataset_root", None) else None,
-            oracle_root=oracle_root,
-            stop_after=args.stop_after,
-            memory_safety_fraction=float(
-                getattr(args, "memory_safety_fraction", 0.8),
-            ),
-            force=bool(getattr(args, "force", False)),
-            skip_preflight=bool(getattr(args, "skip_preflight", False)),
-        )
-        _finalize_init_exact_run(
-            dest_run_root=dest_run_root,
-            dataset_surface=dataset_surface,
-            oracle_surface=oracle_surface,
-            params=params,
-            selected_settings_paths=selected_settings_paths,
-            oracle_size_of_image=None,
-            input_axis_permutation=None,
-            stop_after=args.stop_after,
-        )
-        print(str(dest_run_root / RUN_MANIFEST_PATH))
-        return
-
-    oracle_size_of_image = None
-    input_axis_permutation = None
-
-    if init_resolution == "finalize_only":
-        prov = load_json_dict(dest_run_root / EXPERIMENT_PROVENANCE_PATH) or {}
-        raw_size = prov.get("oracle_size_of_image")
-        if isinstance(raw_size, list) and len(raw_size) == 3:
-            oracle_size_of_image = cast("tuple[int, int, int]", tuple(raw_size))
-        raw_perm = prov.get("input_axis_permutation")
-        if isinstance(raw_perm, list) and len(raw_perm) == 3:
-            input_axis_permutation = cast("tuple[int, int, int]", tuple(raw_perm))
-    elif init_resolution == "fresh":
-        if not bool(getattr(args, "skip_preflight", False)):
-            preflight_report, _, _ = run_exact_preflight_for_surfaces(
-                dest_run_root,
-                dataset_surface=dataset_surface,
-                oracle_surface=oracle_surface,
-                params=params,
-                memory_safety_fraction=float(
-                    getattr(args, "memory_safety_fraction", 0.8),
-                ),
-                force=bool(getattr(args, "force", False)),
-                persist=True,
-            )
-            if not preflight_report.get("passed"):
-                sys.exit(
-                    "preflight failed: " + ", ".join(preflight_report.get("errors", [])),
-                )
-
-        image = load_tiff_volume(dataset_surface.input_file)
-        image, oracle_size_of_image, input_axis_permutation = _reorient_exact_input_volume(
-            image, oracle_surface
-        )
-        if input_axis_permutation is not None:
-            # Volume axes were reordered to the oracle layout; the energy stage must
-            # apply the same permutation to per-axis physical metadata (microns, PSF).
-            params["energy_axis_permutation"] = list(input_axis_permutation)
-        ensure_dest_run_layout(dest_run_root)
-        persist_param_storage(dest_run_root, params)
-        _copy_exact_bootstrap_refs(
-            dest_run_root,
-            dataset_surface=dataset_surface,
-            oracle_surface=oracle_surface,
-        )
-
-        write_json_with_hash(
-            dest_run_root / EXPERIMENT_PROVENANCE_PATH,
-            {
-                "bootstrap_kind": "init-exact-run",
-                "dataset_hash": dataset_surface.dataset_hash,
-                "oracle_id": oracle_surface.oracle_id,
-                "selected_settings_paths": selected_settings_paths,
-                "oracle_size_of_image": list(oracle_size_of_image)
-                if oracle_size_of_image
-                else None,
-                "input_axis_permutation": list(input_axis_permutation)
-                if input_axis_permutation
-                else None,
-                "stop_after": args.stop_after,
-                "created_at": now_iso(),
-            },
-        )
-
-        processor = SlavvPipeline()
-        processor.run(
-            image,
-            params,
-            run_dir=str(dest_run_root),
-            stop_after=args.stop_after,
-        )
-
-    _finalize_init_exact_run(
-        dest_run_root=dest_run_root,
-        dataset_surface=dataset_surface,
-        oracle_surface=oracle_surface,
-        params=params,
-        selected_settings_paths=selected_settings_paths,
-        oracle_size_of_image=oracle_size_of_image,
-        input_axis_permutation=input_axis_permutation,
-        stop_after=args.stop_after,
-    )
-    print(str(dest_run_root / RUN_MANIFEST_PATH))
+    print(str(manifest_path))

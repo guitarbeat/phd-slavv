@@ -14,29 +14,36 @@ from slavv_python.analytics.parity.constants import (
     EXPERIMENT_REFS_DIR,
     MATLAB_EXACT_EDGE_SOURCE_CONSTANTS,
     ORACLE_MANIFEST_PATH,
+    RUN_MANIFEST_PATH,
     RUN_SNAPSHOT_PATH,
 )
 from slavv_python.analytics.parity.oracle.matlab_vector_loader import find_single_matlab_batch_dir
-from slavv_python.analytics.parity.oracle.params_audit import normalize_param_value
+from slavv_python.analytics.parity.oracle.params_audit import (
+    normalize_param_value,
+    persist_param_storage,
+)
 from slavv_python.analytics.parity.oracle.python_checkpoint_loader import (
     sync_exact_vertex_checkpoint_from_matlab,
 )
 from slavv_python.analytics.parity.oracle.surfaces import (
+    ensure_dest_run_layout,
+    load_dataset_surface,
     load_oracle_surface,
     oracle_energy_size_of_image,
     write_run_manifest,
 )
+from slavv_python.analytics.parity.utils import now_iso, write_json_with_hash
+from slavv_python.engine import SlavvPipeline
 from slavv_python.engine.state import atomic_write_json, load_json_dict
+from slavv_python.storage import load_tiff_volume
 
 if TYPE_CHECKING:
     from slavv_python.analytics.parity.oracle.models import DatasetSurface, OracleSurface
 
 __all__ = [
-    "_copy_exact_bootstrap_refs",
-    "_finalize_init_exact_run",
     "_reorient_exact_input_volume",
-    "_resolve_existing_init_exact_run",
     "derive_exact_params_from_oracle",
+    "init_exact_run",
     "maybe_sync_exact_vertex_checkpoint",
 ]
 
@@ -299,6 +306,159 @@ def _finalize_init_exact_run(
         )
         snapshot["provenance"] = prov
         atomic_write_json(snapshot_path, snapshot)
+
+
+def init_exact_run(
+    dest_run_root: Path,
+    *,
+    dataset_root: Path,
+    oracle_root: Path | None = None,
+    stop_after: str | None = None,
+    energy_storage_format: str = "npy",
+    allow_resume: bool = False,
+    memory_safety_fraction: float = 0.8,
+    force: bool = False,
+    skip_preflight: bool = False,
+) -> Path:
+    """Initialize (or finalize/resume) an exact-route parity run root.
+
+    Encapsulates dataset/oracle validation, existing-run resolution, optional
+    preflight, input volume reorientation, bootstrap ref copying, provenance
+    persistence, pipeline execution, and run-manifest finalization.
+    """
+    dataset_surface = load_dataset_surface(dataset_root)
+    resolved_oracle_root = oracle_root.expanduser().resolve() if oracle_root else None
+    oracle_surface = load_oracle_surface(resolved_oracle_root)
+
+    if oracle_surface.dataset_hash and oracle_surface.dataset_hash != dataset_surface.dataset_hash:
+        raise ValueError(
+            f"dataset and oracle hashes do not match: {dataset_surface.dataset_hash} != {oracle_surface.dataset_hash}"
+        )
+
+    dest_run_root = dest_run_root.expanduser().resolve()
+    params, selected_settings_paths, _selected_settings_payloads = derive_exact_params_from_oracle(
+        oracle_surface
+    )
+    params["energy_storage_format"] = str(energy_storage_format).strip()
+
+    init_resolution = _resolve_existing_init_exact_run(
+        dest_run_root=dest_run_root,
+        dataset_surface=dataset_surface,
+        oracle_surface=oracle_surface,
+        stop_after=stop_after,
+        allow_resume=allow_resume,
+    )
+
+    if init_resolution == "resume_pipeline":
+        from slavv_python.analytics.parity.runs.resume import resume_exact_run
+
+        resume_exact_run(
+            dest_run_root,
+            dataset_root=dataset_root,
+            oracle_root=resolved_oracle_root,
+            stop_after=stop_after,
+            memory_safety_fraction=memory_safety_fraction,
+            force=force,
+            skip_preflight=skip_preflight,
+        )
+        _finalize_init_exact_run(
+            dest_run_root=dest_run_root,
+            dataset_surface=dataset_surface,
+            oracle_surface=oracle_surface,
+            params=params,
+            selected_settings_paths=selected_settings_paths,
+            oracle_size_of_image=None,
+            input_axis_permutation=None,
+            stop_after=stop_after,
+        )
+        return Path(dest_run_root / RUN_MANIFEST_PATH)
+
+    oracle_size_of_image: tuple[int, int, int] | None = None
+    input_axis_permutation: tuple[int, int, int] | None = None
+
+    if init_resolution == "finalize_only":
+        prov = load_json_dict(dest_run_root / EXPERIMENT_PROVENANCE_PATH) or {}
+        raw_size = prov.get("oracle_size_of_image")
+        if isinstance(raw_size, list) and len(raw_size) == 3:
+            oracle_size_of_image = cast("tuple[int, int, int]", tuple(raw_size))
+        raw_perm = prov.get("input_axis_permutation")
+        if isinstance(raw_perm, list) and len(raw_perm) == 3:
+            input_axis_permutation = cast("tuple[int, int, int]", tuple(raw_perm))
+    elif init_resolution == "fresh":
+        if not skip_preflight:
+            from slavv_python.analytics.parity.runs.preflight import (
+                run_exact_preflight_for_surfaces,
+            )
+
+            preflight_report, _, _ = run_exact_preflight_for_surfaces(
+                dest_run_root,
+                dataset_surface=dataset_surface,
+                oracle_surface=oracle_surface,
+                params=params,
+                memory_safety_fraction=memory_safety_fraction,
+                force=force,
+                persist=True,
+            )
+            if not preflight_report.get("passed"):
+                import sys
+
+                sys.exit(
+                    "preflight failed: " + ", ".join(preflight_report.get("errors", [])),
+                )
+
+        image = load_tiff_volume(dataset_surface.input_file)
+        image, oracle_size_of_image, input_axis_permutation = _reorient_exact_input_volume(
+            image, oracle_surface
+        )
+        if input_axis_permutation is not None:
+            # Volume axes were reordered to the oracle layout; the energy stage must
+            # apply the same permutation to per-axis physical metadata (microns, PSF).
+            params["energy_axis_permutation"] = list(input_axis_permutation)
+        ensure_dest_run_layout(dest_run_root)
+        persist_param_storage(dest_run_root, params)
+        _copy_exact_bootstrap_refs(
+            dest_run_root,
+            dataset_surface=dataset_surface,
+            oracle_surface=oracle_surface,
+        )
+
+        write_json_with_hash(
+            dest_run_root / EXPERIMENT_PROVENANCE_PATH,
+            {
+                "bootstrap_kind": "init-exact-run",
+                "dataset_hash": dataset_surface.dataset_hash,
+                "oracle_id": oracle_surface.oracle_id,
+                "selected_settings_paths": selected_settings_paths,
+                "oracle_size_of_image": list(oracle_size_of_image)
+                if oracle_size_of_image
+                else None,
+                "input_axis_permutation": list(input_axis_permutation)
+                if input_axis_permutation
+                else None,
+                "stop_after": stop_after,
+                "created_at": now_iso(),
+            },
+        )
+
+        processor = SlavvPipeline()
+        processor.run(
+            image,
+            params,
+            run_dir=str(dest_run_root),
+            stop_after=stop_after,
+        )
+
+    _finalize_init_exact_run(
+        dest_run_root=dest_run_root,
+        dataset_surface=dataset_surface,
+        oracle_surface=oracle_surface,
+        params=params,
+        selected_settings_paths=selected_settings_paths,
+        oracle_size_of_image=oracle_size_of_image,
+        input_axis_permutation=input_axis_permutation,
+        stop_after=stop_after,
+    )
+    return Path(dest_run_root / RUN_MANIFEST_PATH)
 
 
 def maybe_sync_exact_vertex_checkpoint(

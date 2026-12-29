@@ -69,10 +69,6 @@ if TYPE_CHECKING:
 class ExactProofCoordinator:
     """Deep facade for exact MATLAB-oracle parity workflows."""
 
-    counts_from_report_matlab = staticmethod(extract_matlab_counts)
-    counts_from_report_python = staticmethod(extract_source_python_counts)
-    counts_from_run = staticmethod(read_python_counts_from_run)
-
     def __init__(self, source_surface: ExactProofSourceSurface) -> None:
         self.source_surface = source_surface
 
