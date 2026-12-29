@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from slavv_python.schema.app_run import (
@@ -13,6 +14,81 @@ from slavv_python.schema.app_run import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, MutableMapping
+
+
+CURATION_MODE_AUTOMATIC = "Automatic filtering"
+CURATION_MODE_ML = "Model-assisted filtering"
+CURATION_MODE_DESKTOP = "Desktop curator (Qt / napari)"
+
+DESKTOP_BACKEND_LABELS: tuple[str, ...] = (
+    "Qt/PyVista (default)",
+    "napari (experimental)",
+)
+
+
+def resolve_desktop_backend(label: str) -> str:
+    """Map desktop curator backend label to internal backend identifier."""
+    return "napari" if label.startswith("napari") else "qt"
+
+
+@dataclass(frozen=True)
+class CurationDraft:
+    """Typed parameter draft collected from the curation page widgets."""
+
+    vertex_energy_threshold: float = -0.1
+    min_vertex_radius: float = 0.5
+    boundary_margin: int = 5
+    contrast_threshold: float = 0.1
+    min_edge_length: float = 2.0
+    max_edge_tortuosity: float = 3.0
+    max_connection_distance: float = 5.0
+    vertex_confidence_threshold: float = 0.5
+    edge_confidence_threshold: float = 0.5
+    desktop_backend_label: str = DESKTOP_BACKEND_LABELS[0]
+
+    @property
+    def desktop_backend(self) -> str:
+        """Return the internal backend key for the selected desktop curator label."""
+        return resolve_desktop_backend(self.desktop_backend_label)
+
+    def to_auto_params(self, *, image_shape: Any) -> dict[str, Any]:
+        """Serialize automatic-filtering rules for ``AutomaticCurator``."""
+        return {
+            "vertex_energy_threshold": self.vertex_energy_threshold,
+            "min_vertex_radius": self.min_vertex_radius,
+            "boundary_margin": self.boundary_margin,
+            "contrast_threshold": self.contrast_threshold,
+            "min_edge_length": self.min_edge_length,
+            "max_edge_tortuosity": self.max_edge_tortuosity,
+            "max_connection_distance": self.max_connection_distance,
+            "image_shape": image_shape,
+        }
+
+
+def is_ml_curator_ready(ml_curator: Any) -> bool:
+    """Return whether an ML curator holds at least one loaded or trained classifier."""
+    return ml_curator is not None and (
+        ml_curator.vertex_classifier is not None or ml_curator.edge_classifier is not None
+    )
+
+
+def build_curation_metric_deltas(
+    baseline_counts: Mapping[str, int],
+    current_counts: Mapping[str, int],
+    *,
+    include_help: bool = True,
+) -> list[dict[str, Any]]:
+    """Return Vertex and Edge metric card descriptors with deltas from baseline."""
+    help_text = "Change relative to the pre-curation baseline" if include_help else None
+    return [
+        {
+            "label": label,
+            "value": current_counts[label],
+            "delta": current_counts[label] - baseline_counts[label],
+            "help": help_text,
+        }
+        for label in ("Vertices", "Edges")
+    ]
 
 
 def summarize_processing_counts(
@@ -91,8 +167,16 @@ def build_curation_stats_rows(
 
 
 __all__ = [
+    "CURATION_MODE_AUTOMATIC",
+    "CURATION_MODE_DESKTOP",
+    "CURATION_MODE_ML",
+    "DESKTOP_BACKEND_LABELS",
+    "CurationDraft",
     "apply_curated_session_results",
+    "build_curation_metric_deltas",
     "build_curation_stats_rows",
+    "is_ml_curator_ready",
+    "resolve_desktop_backend",
     "summarize_processing_counts",
     "sync_curated_processing_results",
 ]

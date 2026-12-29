@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from importlib import util
+from typing import Any
 
 import numpy as np
 import streamlit as st
@@ -11,16 +12,28 @@ from slavv_python.engine import SlavvPipeline
 from slavv_python.interface.streamlit.navigation import switch_to
 from slavv_python.interface.streamlit.services import app as app_services
 from slavv_python.interface.streamlit.state.processing import (
+    EDGE_METHOD_LABELS,
+    ENERGY_PROJECTION_MODES,
+    FORCE_RERUN_OPTIONS,
+    PIPELINE_PROFILE_LABELS,
+    STOP_AFTER_OPTIONS,
+    ProcessingDraft,
+    apply_sample_vessel_defaults,
+    build_processing_metric_cards,
+    estimate_scale_count,
+    is_excitation_wavelength_typical,
     load_processing_snapshot,
+    normalize_select_option,
     store_processing_session_state,
     summarize_processing_metrics,
+    sync_processing_profile_defaults,
 )
 from slavv_python.interface.streamlit.state.sample_data import (
     SAMPLE_TIFF_OPTIONS,
     build_sample_tiff,
 )
 from slavv_python.utils import validate_parameters
-from slavv_python.workflows.profiles import PIPELINE_PROFILE_CHOICES, get_pipeline_profile_defaults
+from slavv_python.workflows.profiles import PIPELINE_PROFILE_CHOICES
 
 
 def available_public_energy_methods() -> list[str]:
@@ -33,73 +46,8 @@ def available_public_energy_methods() -> list[str]:
     return methods
 
 
-_PROFILE_WIDGET_DEFAULTS = {
-    "processing_microns_per_voxel_y": lambda defaults: float(defaults["microns_per_voxel"][0]),
-    "processing_microns_per_voxel_x": lambda defaults: float(defaults["microns_per_voxel"][1]),
-    "processing_microns_per_voxel_z": lambda defaults: float(defaults["microns_per_voxel"][2]),
-    "processing_approximating_psf": lambda defaults: bool(defaults["approximating_PSF"]),
-    "processing_numerical_aperture": lambda defaults: float(defaults["numerical_aperture"]),
-    "processing_excitation_wavelength": lambda defaults: float(
-        defaults["excitation_wavelength_in_microns"]
-    ),
-    "processing_sample_index_of_refraction": lambda defaults: float(
-        defaults["sample_index_of_refraction"]
-    ),
-    "processing_radius_smallest": lambda defaults: float(
-        defaults["radius_of_smallest_vessel_in_microns"]
-    ),
-    "processing_radius_largest": lambda defaults: float(
-        defaults["radius_of_largest_vessel_in_microns"]
-    ),
-    "processing_scales_per_octave": lambda defaults: float(defaults["scales_per_octave"]),
-    "processing_energy_upper_bound": lambda defaults: float(defaults["energy_upper_bound"]),
-    "processing_space_strel_apothem": lambda defaults: int(defaults["space_strel_apothem"]),
-    "processing_space_strel_apothem_edges": lambda defaults: int(
-        defaults["space_strel_apothem_edges"]
-    ),
-    "processing_length_dilation_ratio": lambda defaults: float(defaults["length_dilation_ratio"]),
-    "processing_number_of_edges_per_vertex": lambda defaults: int(
-        defaults["number_of_edges_per_vertex"]
-    ),
-    "processing_max_voxels_per_node": lambda defaults: int(defaults["max_voxels_per_node_energy"]),
-    "processing_gaussian_to_ideal_ratio": lambda defaults: float(
-        defaults["gaussian_to_ideal_ratio"]
-    ),
-    "processing_spherical_to_annular_ratio": lambda defaults: float(
-        defaults["spherical_to_annular_ratio"]
-    ),
-    "processing_energy_projection_mode": lambda defaults: str(defaults["energy_projection_mode"]),
-    "processing_energy_method": lambda defaults: str(defaults["energy_method"]),
-    "processing_edge_method": lambda defaults: str(defaults["edge_method"]),
-    "processing_step_size_per_origin_radius": lambda defaults: float(
-        defaults["step_size_per_origin_radius"]
-    ),
-    "processing_max_edge_length_per_origin_radius": lambda defaults: float(
-        defaults["max_edge_length_per_origin_radius"]
-    ),
-    "processing_max_edge_energy": lambda defaults: float(defaults["max_edge_energy"]),
-    "processing_min_hair_length": lambda defaults: float(defaults["min_hair_length_in_microns"]),
-}
-
-
-def _sync_processing_profile_defaults(profile: str) -> dict[str, object]:
-    """Reset paper-profile-backed widget defaults when the selected profile changes."""
-    defaults = get_pipeline_profile_defaults(profile)
-    previous_profile = st.session_state.get("processing_profile_applied")
-    if previous_profile != profile:
-        for state_key, builder in _PROFILE_WIDGET_DEFAULTS.items():
-            st.session_state[state_key] = builder(defaults)
-        st.session_state["processing_profile_applied"] = profile
-    else:
-        for state_key, builder in _PROFILE_WIDGET_DEFAULTS.items():
-            st.session_state.setdefault(state_key, builder(defaults))
-    return defaults
-
-
-def show_processing_page() -> None:
-    """Display the image processing page."""
-    st.markdown('<h2 class="section-header">Process a TIFF volume</h2>', unsafe_allow_html=True)
-
+def _render_input_section() -> tuple[str, str, bytes | None, str | None]:
+    """Render sidebar/main input selectors and return selected input payload."""
     with st.sidebar:
         st.divider()
         st.subheader("Processing input")
@@ -109,9 +57,6 @@ def show_processing_page() -> None:
             key="processing_input_source",
         )
 
-    input_bytes: bytes | None = None
-    dataset_name: str | None = None
-    sample_id = ""
     if input_source == "Upload your TIFF":
         st.subheader("Input TIFF")
         uploaded_file = st.file_uploader(
@@ -119,87 +64,52 @@ def show_processing_page() -> None:
             type=["tif", "tiff"],
             help="Upload a 3D grayscale TIFF image of vascular structures",
         )
-        if uploaded_file is not None:
-            input_bytes = uploaded_file.getvalue()
-            dataset_name = uploaded_file.name
-            st.success(f"Loaded input: {dataset_name}")
-            st.caption(f"{len(input_bytes) / 1024 / 1024:.2f} MB · {uploaded_file.type}")
-    else:
-        with st.sidebar:
-            sample_id = st.selectbox(
-                "Sample geometry",
-                options=list(SAMPLE_TIFF_OPTIONS),
-                format_func=lambda value: SAMPLE_TIFF_OPTIONS[value],
-                key="processing_sample_id",
-            )
-        sample = build_sample_tiff(sample_id)
-        input_bytes = sample.tiff_bytes
-        dataset_name = sample.name
-        preview = app_services.cached_load_tiff_bytes(input_bytes)
-        preview_col, detail_col = st.columns([2, 1], gap="large", vertical_alignment="center")
-        with preview_col:
-            st.image(
-                np.max(preview, axis=2),
-                caption="Maximum-intensity projection of the sample volume",
-                width="stretch",
-                clamp=True,
-            )
-        with detail_col:
-            st.subheader("Built-in sample TIFF")
-            st.write(sample.description)
-            st.caption(
-                f"TIFF shape (Z, Y, X): {sample.shape_zyx[0]} x "
-                f"{sample.shape_zyx[1]} x {sample.shape_zyx[2]}"
-            )
-            st.download_button(
-                "Download sample TIFF",
-                data=input_bytes,
-                file_name=dataset_name,
-                mime="image/tiff",
-                icon=":material/download:",
-            )
+        if uploaded_file is None:
+            return input_source, "", None, None
+        input_bytes = uploaded_file.getvalue()
+        dataset_name = uploaded_file.name
+        st.success(f"Loaded input: {dataset_name}")
+        st.caption(f"{len(input_bytes) / 1024 / 1024:.2f} MB · {uploaded_file.type}")
+        return input_source, "", input_bytes, dataset_name
 
-    st.markdown('<h3 class="section-header">Processing settings</h3>', unsafe_allow_html=True)
-    with st.popover("Parameter tips", width=300):
-        st.write(
-            "Use the tabs below to adjust microscopy, vessel size, processing, "
-            "and advanced options. Defaults are provided for typical datasets."
+    with st.sidebar:
+        sample_id = st.selectbox(
+            "Sample geometry",
+            options=list(SAMPLE_TIFF_OPTIONS),
+            format_func=lambda value: SAMPLE_TIFF_OPTIONS[value],
+            key="processing_sample_id",
         )
-
-    pipeline_profile = st.selectbox(
-        "Pipeline profile",
-        options=list(PIPELINE_PROFILE_CHOICES),
-        format_func=lambda profile: {
-            "paper": "Paper Path — tracing discovery (recommended)",
-            "matlab_compat": "MATLAB-compat defaults — watershed in Advanced",
-        }[profile],
-        index=0,
-        help=(
-            "Paper Path uses tracing-based edge discovery for routine processing. "
-            "MATLAB-compat keeps legacy defaults; choose Watershed Discovery under "
-            "Advanced for Exact Route / certification-style runs."
-        ),
-        key="processing_pipeline_profile",
-    )
-    _sync_processing_profile_defaults(pipeline_profile)
-    if input_source == "Use a built-in sample":
-        sample_defaults_key = f"{pipeline_profile}:{sample_id}"
-        if st.session_state.get("processing_sample_defaults_applied") != sample_defaults_key:
-            st.session_state["processing_radius_smallest"] = 1.0
-            st.session_state["processing_radius_largest"] = 5.0
-            st.session_state["processing_scales_per_octave"] = 1.0
-            st.session_state["processing_sample_defaults_applied"] = sample_defaults_key
-    if pipeline_profile == "paper":
+    sample = build_sample_tiff(sample_id)
+    input_bytes = sample.tiff_bytes
+    dataset_name = sample.name
+    preview = app_services.cached_load_tiff_bytes(input_bytes)
+    preview_col, detail_col = st.columns([2, 1], gap="large", vertical_alignment="center")
+    with preview_col:
+        st.image(
+            np.max(preview, axis=2),
+            caption="Maximum-intensity projection of the sample volume",
+            width="stretch",
+            clamp=True,
+        )
+    with detail_col:
+        st.subheader("Built-in sample TIFF")
+        st.write(sample.description)
         st.caption(
-            "Standard Python workflow (Paper Path): uses tracing-based edge discovery "
-            "and the published Hessian projection. Recommended for routine processing."
+            f"TIFF shape (Z, Y, X): {sample.shape_zyx[0]} x "
+            f"{sample.shape_zyx[1]} x {sample.shape_zyx[2]}"
         )
-    else:
-        st.caption(
-            "MATLAB-compatible parameter defaults on the same Python pipeline. "
-            "The MATLAB-faithful watershed method is available under Advanced → Edge method."
+        st.download_button(
+            "Download sample TIFF",
+            data=input_bytes,
+            file_name=dataset_name,
+            mime="image/tiff",
+            icon=":material/download:",
         )
+    return input_source, sample_id, input_bytes, dataset_name
 
+
+def _render_parameter_tabs(pipeline_profile: str) -> ProcessingDraft:
+    """Render all parameter tabs and return the resulting typed ProcessingDraft."""
     tab1, tab2, tab3, tab4 = st.tabs(["Microscopy", "Vessel sizes", "Processing", "Advanced"])
 
     with tab1:
@@ -233,14 +143,17 @@ def show_processing_page() -> None:
                 key="processing_microns_per_voxel_z",
                 help="Physical size of one voxel in Z dimension. (MATLAB: microns_per_voxel(3))",
             )
+        numerical_aperture: float | None = None
+        excitation_wavelength: float | None = None
+        sample_index_of_refraction: float | None = None
         with col2:
-            approximating_PSF = st.checkbox(
+            approximating_psf = st.checkbox(
                 "Correct for microscope blur (PSF)",
                 value=bool(st.session_state["processing_approximating_psf"]),
                 key="processing_approximating_psf",
                 help="Account for the microscope point-spread function (PSF) using the Zipfel et al. model.",
             )
-            if approximating_PSF:
+            if approximating_psf:
                 numerical_aperture = st.number_input(
                     "Numerical aperture",
                     min_value=0.1,
@@ -259,7 +172,7 @@ def show_processing_page() -> None:
                     key="processing_excitation_wavelength",
                     help="Laser excitation wavelength. A typical two-photon range is 0.7-3.0 µm.",
                 )
-                if not (0.7 <= excitation_wavelength <= 3.0):
+                if not is_excitation_wavelength_typical(excitation_wavelength):
                     st.markdown('<div class="warning-box">', unsafe_allow_html=True)
                     st.warning(
                         "Excitation wavelength is outside the typical two-photon range "
@@ -310,9 +223,8 @@ def show_processing_page() -> None:
                 key="processing_scales_per_octave",
                 help="Number of vessel sizes to detect per doubling of the radius cubed. (MATLAB: scales_per_octave)",
             )
-            if radius_largest > radius_smallest:
-                volume_ratio = (radius_largest / radius_smallest) ** 3
-                n_scales = int(np.log(volume_ratio) / np.log(2) * scales_per_octave) + 3
+            n_scales = estimate_scale_count(radius_smallest, radius_largest, scales_per_octave)
+            if n_scales is not None:
                 st.info(f"This will generate approximately {n_scales} scales")
 
     with tab3:
@@ -399,9 +311,12 @@ def show_processing_page() -> None:
             )
         with col2:
             energy_method_options = available_public_energy_methods()
-            current_energy = str(st.session_state.get("processing_energy_method", "hessian"))
-            if current_energy not in energy_method_options:
-                st.session_state["processing_energy_method"] = energy_method_options[0]
+            normalize_select_option(
+                st.session_state,
+                "processing_energy_method",
+                energy_method_options,
+                fallback=energy_method_options[0],
+            )
             energy_method = st.selectbox(
                 "Energy method",
                 options=energy_method_options,
@@ -411,17 +326,16 @@ def show_processing_page() -> None:
                     "when those packages import in this environment."
                 ),
             )
-            edge_method_labels = {
-                "tracing": "Tracing Discovery (Paper Path)",
-                "watershed": "Watershed Discovery (Exact Route)",
-            }
-            current_edge = str(st.session_state.get("processing_edge_method", "tracing"))
-            if current_edge not in edge_method_labels:
-                st.session_state["processing_edge_method"] = "tracing"
+            normalize_select_option(
+                st.session_state,
+                "processing_edge_method",
+                list(EDGE_METHOD_LABELS),
+                fallback="tracing",
+            )
             edge_method = st.selectbox(
                 "Edge method",
-                options=list(edge_method_labels),
-                format_func=lambda key: edge_method_labels[key],
+                options=list(EDGE_METHOD_LABELS),
+                format_func=lambda key: EDGE_METHOD_LABELS[key],
                 key="processing_edge_method",
                 help=(
                     "Tracing Discovery is the public Paper Path. "
@@ -430,8 +344,8 @@ def show_processing_page() -> None:
             )
             energy_projection_mode = st.selectbox(
                 "Energy projection mode",
-                options=["matlab", "paper"],
-                index=["matlab", "paper"].index(
+                options=list(ENERGY_PROJECTION_MODES),
+                index=list(ENERGY_PROJECTION_MODES).index(
                     st.session_state["processing_energy_projection_mode"]
                 ),
                 key="processing_energy_projection_mode",
@@ -478,38 +392,132 @@ def show_processing_page() -> None:
                 help="Minimum terminal hair length preserved during cleanup. (MATLAB: min_hair_length_in_microns)",
             )
 
+    return ProcessingDraft(
+        pipeline_profile=pipeline_profile,
+        microns_per_voxel_y=microns_per_voxel_y,
+        microns_per_voxel_x=microns_per_voxel_x,
+        microns_per_voxel_z=microns_per_voxel_z,
+        approximating_psf=approximating_psf,
+        numerical_aperture=numerical_aperture,
+        excitation_wavelength=excitation_wavelength,
+        sample_index_of_refraction=sample_index_of_refraction,
+        radius_smallest=radius_smallest,
+        radius_largest=radius_largest,
+        scales_per_octave=scales_per_octave,
+        energy_upper_bound=energy_upper_bound,
+        space_strel_apothem=space_strel_apothem,
+        space_strel_apothem_edges=space_strel_apothem_edges,
+        length_dilation_ratio=length_dilation_ratio,
+        number_of_edges_per_vertex=number_of_edges_per_vertex,
+        max_voxels_per_node=max_voxels_per_node,
+        gaussian_to_ideal_ratio=gaussian_to_ideal_ratio,
+        spherical_to_annular_ratio=spherical_to_annular_ratio,
+        energy_method=energy_method,
+        energy_projection_mode=energy_projection_mode,
+        edge_method=edge_method,
+        step_size_per_origin_radius=step_size_per_origin_radius,
+        max_edge_length_per_origin_radius=max_edge_length_per_origin_radius,
+        max_edge_energy=max_edge_energy,
+        min_hair_length_in_microns=min_hair_length_in_microns,
+    )
+
+
+def _render_processing_outcome(results: Any, stop_after_val: str) -> None:
+    """Render completion banners, metric cards, and next-step buttons."""
+    if stop_after_val != "network":
+        st.warning(
+            f"Processing stopped after {stop_after_val.title()}, as requested. "
+            "Later workflow steps remain unavailable."
+        )
+    st.markdown('<div class="success-box">', unsafe_allow_html=True)
+    st.success("Processing complete")
+    st.markdown("</div>", unsafe_allow_html=True)
+    cards = build_processing_metric_cards(results, summarize_processing_metrics(results))
+    columns = st.columns(4, gap="small", vertical_alignment="center")
+    for column, card in zip(columns, cards, strict=True):
+        with column:
+            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+            st.metric(card["label"], card["value"], help=card["help"])
+            st.markdown("</div>", unsafe_allow_html=True)
+    next_columns = st.columns(2, gap="small")
+    if "edges" in results and next_columns[0].button(
+        "Review in Curation",
+        type="primary",
+        icon=":material/edit_note:",
+        width="stretch",
+    ):
+        switch_to("curation")
+    if "network" in results and next_columns[1].button(
+        "Open Visualization",
+        icon=":material/view_in_ar:",
+        width="stretch",
+    ):
+        switch_to("visualization")
+
+
+def show_processing_page() -> None:
+    """Display the image processing page."""
+    st.markdown('<h2 class="section-header">Process a TIFF volume</h2>', unsafe_allow_html=True)
+    input_source, sample_id, input_bytes, dataset_name = _render_input_section()
+
+    st.markdown('<h3 class="section-header">Processing settings</h3>', unsafe_allow_html=True)
+    with st.popover("Parameter tips", width=300):
+        st.write(
+            "Use the tabs below to adjust microscopy, vessel size, processing, "
+            "and advanced options. Defaults are provided for typical datasets."
+        )
+
+    pipeline_profile = st.selectbox(
+        "Pipeline profile",
+        options=list(PIPELINE_PROFILE_CHOICES),
+        format_func=lambda profile: PIPELINE_PROFILE_LABELS[profile],
+        index=0,
+        help=(
+            "Paper Path uses tracing-based edge discovery for routine processing. "
+            "MATLAB-compat keeps legacy defaults; choose Watershed Discovery under "
+            "Advanced for Exact Route / certification-style runs."
+        ),
+        key="processing_pipeline_profile",
+    )
+    sync_processing_profile_defaults(st.session_state, pipeline_profile)
+    if input_source == "Use a built-in sample":
+        apply_sample_vessel_defaults(
+            st.session_state,
+            pipeline_profile=pipeline_profile,
+            sample_id=sample_id,
+        )
+    if pipeline_profile == "paper":
+        st.caption(
+            "Standard Python workflow (Paper Path): uses tracing-based edge discovery "
+            "and the published Hessian projection. Recommended for routine processing."
+        )
+    else:
+        st.caption(
+            "MATLAB-compatible parameter defaults on the same Python pipeline. "
+            "The MATLAB-faithful watershed method is available under Advanced → Edge method."
+        )
+
+    draft = _render_parameter_tabs(pipeline_profile)
+
     st.markdown('<h3 class="section-header">Processing</h3>', unsafe_allow_html=True)
     col1, col2 = st.columns([2, 1])
     with col1:
-        stop_after_options = {
-            "Energy only": "energy",
-            "Energy + Vertices": "vertices",
-            "Energy + Vertices + Edges": "edges",
-            "Full pipeline (Network)": "network",
-        }
         stop_after_selection = st.selectbox(
             "Run through",
-            options=list(stop_after_options.keys()),
+            options=list(STOP_AFTER_OPTIONS.keys()),
             index=3,
             help="Stop the pipeline early after completing this stage. Useful for tweaking parameters.",
         )
-        stop_after_val = stop_after_options[stop_after_selection]
+        stop_after_val = STOP_AFTER_OPTIONS[stop_after_selection]
     with col2:
         st.markdown("<br>", unsafe_allow_html=True)
-        force_rerun_options = {
-            "Use available stage results": None,
-            "Energy": "energy",
-            "Vertices": "vertices",
-            "Edges": "edges",
-            "Network": "network",
-        }
         force_rerun_selection = st.selectbox(
             "Recalculate from",
-            options=list(force_rerun_options.keys()),
+            options=list(FORCE_RERUN_OPTIONS.keys()),
             index=0,
             help="Ignore cached results and recalculate from this stage onward.",
         )
-        force_rerun_stage = force_rerun_options[force_rerun_selection]
+        force_rerun_stage = FORCE_RERUN_OPTIONS[force_rerun_selection]
 
     current_snapshot = load_processing_snapshot(
         st.session_state,
@@ -521,154 +529,64 @@ def show_processing_page() -> None:
             run_dir=st.session_state.get("current_run_dir"),
         )
 
-    if input_bytes is not None and dataset_name is not None:
-        if st.button("Run processing", type="primary", width=250):
-            parameters = {
-                "pipeline_profile": pipeline_profile,
-                "microns_per_voxel": [
-                    microns_per_voxel_y,
-                    microns_per_voxel_x,
-                    microns_per_voxel_z,
-                ],
-                "radius_of_smallest_vessel_in_microns": radius_smallest,
-                "radius_of_largest_vessel_in_microns": radius_largest,
-                "approximating_PSF": approximating_PSF,
-                "scales_per_octave": scales_per_octave,
-                "energy_upper_bound": energy_upper_bound,
-                "space_strel_apothem": space_strel_apothem,
-                "space_strel_apothem_edges": space_strel_apothem_edges,
-                "length_dilation_ratio": length_dilation_ratio,
-                "number_of_edges_per_vertex": number_of_edges_per_vertex,
-                "max_voxels_per_node_energy": max_voxels_per_node,
-                "gaussian_to_ideal_ratio": gaussian_to_ideal_ratio,
-                "spherical_to_annular_ratio": spherical_to_annular_ratio,
-                "energy_method": energy_method,
-                "energy_projection_mode": energy_projection_mode,
-                "edge_method": edge_method,
-                "step_size_per_origin_radius": step_size_per_origin_radius,
-                "max_edge_length_per_origin_radius": max_edge_length_per_origin_radius,
-                "max_edge_energy": max_edge_energy,
-                "min_hair_length_in_microns": min_hair_length_in_microns,
-            }
-            if approximating_PSF:
-                parameters.update(
-                    {
-                        "numerical_aperture": numerical_aperture,
-                        "excitation_wavelength_in_microns": excitation_wavelength,
-                        "sample_index_of_refraction": sample_index_of_refraction,
-                    }
-                )
-            try:
-                validated_params = validate_parameters(parameters)
-                st.success("Settings validated")
-
-                with st.status("Processing image...", expanded=True) as status:
-                    status.update(label="Loading image...", state="running")
-                    try:
-                        image = app_services.cached_load_tiff_bytes(input_bytes)
-                        st.success(f"Image loaded · shape {image.shape}")
-                    except ValueError as exc:
-                        st.error(f"Error loading TIFF file: {exc}")
-                        st.stop()
-
-                    processor = SlavvPipeline()
-                    dashboard_placeholder = st.empty()
-                    run_dir = app_services._build_processing_run_dir(
-                        input_bytes,
-                        validated_params,
-                    )
-
-                    def event_cb(event) -> None:
-                        state = "complete" if event.status.startswith("completed") else "running"
-                        label = event.detail or f"{event.stage} {int(event.stage_progress * 100)}%"
-                        status.update(label=label, state=state)
-                        with dashboard_placeholder.container():
-                            app_services._render_run_dashboard(event.snapshot, run_dir=run_dir)
-
-                    results = processor.run(
-                        image,
-                        validated_params,
-                        event_callback=event_cb,
-                        run_dir=run_dir,
-                        stop_after=stop_after_val,
-                        force_rerun_from=force_rerun_stage,
-                    )
-                    final_snapshot = app_services.load_run_snapshot(run_dir) if run_dir else None
-                    with dashboard_placeholder.container():
-                        app_services._render_run_dashboard(final_snapshot, run_dir=run_dir)
-                    status.update(
-                        label=f"Processing complete through {stop_after_val.title()}",
-                        state="complete",
-                    )
-
-                store_processing_session_state(
-                    st.session_state,
-                    results=results,
-                    validated_params=validated_params,
-                    image_shape=image.shape,
-                    dataset_name=dataset_name,
-                    run_dir=run_dir,
-                    final_snapshot=final_snapshot,
-                    original_volume=image,
-                )
-                app_services._render_run_dashboard(final_snapshot, run_dir=run_dir)
-                if stop_after_val != "network":
-                    st.warning(
-                        f"Processing stopped after {stop_after_val.title()}, as requested. "
-                        "Later workflow steps remain unavailable."
-                    )
-                st.markdown('<div class="success-box">', unsafe_allow_html=True)
-                st.success("Processing complete")
-                st.markdown("</div>", unsafe_allow_html=True)
-                processing_metrics = summarize_processing_metrics(results)
-                col1, col2, col3, col4 = st.columns(4, gap="small", vertical_alignment="center")
-                with col1:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.metric(
-                        "Vertices",
-                        processing_metrics["vertices"] if "vertices" in results else "N/A",
-                        help="Total vertices detected in the volume",
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-                with col2:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.metric(
-                        "Edges",
-                        processing_metrics["edges"] if "edges" in results else "N/A",
-                        help="Number of vessel segments traced",
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-                with col3:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.metric(
-                        "Strands",
-                        processing_metrics["strands"] if "network" in results else "N/A",
-                        help="Connected components in the network",
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-                with col4:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.metric(
-                        "Bifurcations",
-                        processing_metrics["bifurcations"] if "network" in results else "N/A",
-                        help="Detected branching points",
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-                next_columns = st.columns(2, gap="small")
-                if "edges" in results and next_columns[0].button(
-                    "Review in Curation",
-                    type="primary",
-                    icon=":material/edit_note:",
-                    width="stretch",
-                ):
-                    switch_to("curation")
-                if "network" in results and next_columns[1].button(
-                    "Open Visualization",
-                    icon=":material/view_in_ar:",
-                    width="stretch",
-                ):
-                    switch_to("visualization")
-            except Exception as exc:
-                st.error(f"Processing failed: {exc!s}")
-    else:
+    if input_bytes is None or dataset_name is None:
         st.info("Upload a TIFF or choose a built-in sample to begin processing.")
+        return
+
+    if not st.button("Run processing", type="primary", width=250):
+        return
+
+    try:
+        validated_params = validate_parameters(draft.to_parameters())
+        st.success("Settings validated")
+
+        with st.status("Processing image...", expanded=True) as status:
+            status.update(label="Loading image...", state="running")
+            try:
+                image = app_services.cached_load_tiff_bytes(input_bytes)
+                st.success(f"Image loaded · shape {image.shape}")
+            except ValueError as exc:
+                st.error(f"Error loading TIFF file: {exc}")
+                st.stop()
+
+            processor = SlavvPipeline()
+            dashboard_placeholder = st.empty()
+            run_dir = app_services._build_processing_run_dir(input_bytes, validated_params)
+
+            def event_cb(event) -> None:
+                state = "complete" if event.status.startswith("completed") else "running"
+                label = event.detail or f"{event.stage} {int(event.stage_progress * 100)}%"
+                status.update(label=label, state=state)
+                with dashboard_placeholder.container():
+                    app_services._render_run_dashboard(event.snapshot, run_dir=run_dir)
+
+            results = processor.run(
+                image,
+                validated_params,
+                event_callback=event_cb,
+                run_dir=run_dir,
+                stop_after=stop_after_val,
+                force_rerun_from=force_rerun_stage,
+            )
+            final_snapshot = app_services.load_run_snapshot(run_dir) if run_dir else None
+            with dashboard_placeholder.container():
+                app_services._render_run_dashboard(final_snapshot, run_dir=run_dir)
+            status.update(
+                label=f"Processing complete through {stop_after_val.title()}",
+                state="complete",
+            )
+
+        store_processing_session_state(
+            st.session_state,
+            results=results,
+            validated_params=validated_params,
+            image_shape=image.shape,
+            dataset_name=dataset_name,
+            run_dir=run_dir,
+            final_snapshot=final_snapshot,
+            original_volume=image,
+        )
+        app_services._render_run_dashboard(final_snapshot, run_dir=run_dir)
+        _render_processing_outcome(results, stop_after_val)
+    except Exception as exc:
+        st.error(f"Processing failed: {exc!s}")
