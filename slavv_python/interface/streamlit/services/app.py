@@ -23,13 +23,13 @@ from slavv_python.interface.streamlit.services.exports import (
 from slavv_python.storage.loaders import load_tiff_volume
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=8)
 def cached_load_tiff_volume(file):
     """Cached wrapper for load_tiff_volume."""
     return load_tiff_volume(file)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=8)
 def cached_load_tiff_bytes(tiff_bytes: bytes):
     """Load uploaded or generated TIFF bytes through the normal storage layer."""
     return load_tiff_volume(BytesIO(tiff_bytes))

@@ -121,11 +121,9 @@ def _apply_and_report_curation(
         include_help=include_help,
     )
     for column, card in zip(columns, cards, strict=True):
-        with column:
-            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        with column, st.container(border=True):
             metric_kwargs = {"help": card["help"]} if card["help"] is not None else {}
             st.metric(card["label"], card["value"], delta=card["delta"], **metric_kwargs)
-            st.markdown("</div>", unsafe_allow_html=True)
 
 
 def _render_desktop_review_section(results: dict[str, Any]) -> None:
@@ -146,6 +144,7 @@ def _render_desktop_review_section(results: dict[str, Any]) -> None:
     curator_backend_label = st.selectbox(
         "Interactive curator backend",
         DESKTOP_BACKEND_LABELS,
+        key="curation_desktop_backend_select",
         help=(
             "Qt/PyVista preserves the current curator. napari is an experimental "
             "prototype with simpler image, point, and path editing."
@@ -158,6 +157,7 @@ def _render_desktop_review_section(results: dict[str, Any]) -> None:
             "Launch desktop curator",
             type="primary",
             width=250,
+            key="curation_launch_desktop_btn",
             disabled=not available,
         ):
             return

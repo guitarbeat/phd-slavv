@@ -36,24 +36,16 @@ def render_run_dashboard(snapshot, *, run_dir: str | Path | None = None) -> None
     current_stage = snapshot.current_stage or "idle"
     overall_pct = int(snapshot.overall_progress * 100)
     target_pct = int(target_stage_progress(snapshot) * 100)
-    st.markdown("### Run Status")
+    st.markdown("### Run status")
     col1, col2, col3, col4 = st.columns(4, gap="small")
-    with col1:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col1, st.container(border=True):
         st.metric("Run", snapshot.run_id)
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col2:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col2, st.container(border=True):
         st.metric("Overall", f"{overall_pct}%")
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col3:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col3, st.container(border=True):
         st.metric("Target", f"{target_pct}%")
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col4:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col4, st.container(border=True):
         st.metric("Stage", current_stage)
-        st.markdown("</div>", unsafe_allow_html=True)
     if snapshot.current_detail:
         st.caption(snapshot.current_detail)
     if snapshot.eta_seconds is not None:

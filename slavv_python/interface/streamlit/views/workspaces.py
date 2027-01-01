@@ -289,30 +289,37 @@ def _render_inspector(record: WorkspaceRecord) -> None:
     )
     facts[3].metric("Pipeline progress", f"{record.progress:.0%}")
 
-    detail_tab, ops_tab, files_tab = st.tabs(["Stage details", "Run operations", "Run location"])
-    with detail_tab:
-        _render_stage_details(record)
-    with ops_tab:
-        render_run_ops_panel(
-            workspace.run_dir,
-            snapshot=workspace.snapshot,
-            expanded=True,
-        )
-    with files_tab:
-        st.caption("The source remains unchanged when opened in this application.")
-        st.code(workspace.run_dir, language=None)
-        reveal_label = file_manager_action_label()
-        if reveal_label is not None and st.button(
-            reveal_label,
-            icon=":material/folder:",
-            key="workspace_open_file_manager",
-        ):
-            try:
-                reveal_run_directory(record.run_dir)
-            except (OSError, ValueError) as exc:
-                st.error(str(exc))
-        elif reveal_label is None:
-            st.caption("Copy the path above to open it on this host.")
+    detail_tab, ops_tab, files_tab = st.tabs(
+        ["Stage details", "Run operations", "Run location"],
+        on_change="rerun",
+        key="workspace_detail_tabs",
+    )
+    if detail_tab.open:
+        with detail_tab:
+            _render_stage_details(record)
+    if ops_tab.open:
+        with ops_tab:
+            render_run_ops_panel(
+                workspace.run_dir,
+                snapshot=workspace.snapshot,
+                expanded=True,
+            )
+    if files_tab.open:
+        with files_tab:
+            st.caption("The source remains unchanged when opened in this application.")
+            st.code(workspace.run_dir, language=None)
+            reveal_label = file_manager_action_label()
+            if reveal_label is not None and st.button(
+                reveal_label,
+                icon=":material/folder:",
+                key="workspace_open_file_manager",
+            ):
+                try:
+                    reveal_run_directory(record.run_dir)
+                except (OSError, ValueError) as exc:
+                    st.error(str(exc))
+            elif reveal_label is None:
+                st.caption("Copy the path above to open it on this host.")
 
     if record.is_active:
         _render_active_actions(record)

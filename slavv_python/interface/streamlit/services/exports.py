@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=16)
 def generate_export_data(vertices, edges, network, parameters, format_type):
     """Generate export data and return as bytes."""
     results = normalize_pipeline_result(
@@ -72,7 +72,7 @@ def has_full_network_results(results: Mapping[str, Any]) -> bool:
     )
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=16)
 def generate_share_report_data(
     processing_results: Mapping[str, Any],
     dataset_name: str,

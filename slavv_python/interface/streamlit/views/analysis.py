@@ -19,7 +19,7 @@ from slavv_python.visualization import NetworkVisualizer
 
 def show_analysis_page() -> None:
     """Display the analysis page."""
-    st.markdown('<h2 class="section-header">Network Analysis</h2>', unsafe_allow_html=True)
+    st.markdown('<h2 class="section-header">Network analysis</h2>', unsafe_allow_html=True)
     raw = require_network()
     if raw is None:
         return
@@ -47,124 +47,124 @@ def show_analysis_page() -> None:
 
     stats = resolve_analysis_stats(results, st.session_state.get("analysis_stats"))
 
-    st.markdown("### Key Metrics")
+    st.markdown("### Key metrics")
     col1, col2, col3, col4 = st.columns(4, gap="small", vertical_alignment="center")
-    with col1:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col1, st.container(border=True):
         st.metric(
             "Total length", f"{stats.get('total_length', 0):.1f} µm", help="Sum of all edge lengths"
         )
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col2:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col2, st.container(border=True):
         st.metric(
             "Volume fraction",
             f"{stats.get('volume_fraction', 0):.3f}",
             help="Fraction of volume occupied by vessels",
         )
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col3:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col3, st.container(border=True):
         st.metric(
             "Bifurcation density",
             f"{stats.get('bifurcation_density', 0):.2f} /mm^3",
             help="Bifurcations per cubic millimeter",
         )
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col4:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+    with col4, st.container(border=True):
         st.metric(
             "Mean radius", f"{stats.get('mean_radius', 0):.2f} µm", help="Average vessel radius"
         )
-        st.markdown("</div>", unsafe_allow_html=True)
 
-    tab1, tab2, tab3, tab4 = st.tabs(["Distributions", "Topology", "Morphometry", "Statistics"])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["Distributions", "Topology", "Morphometry", "Statistics"],
+        on_change="rerun",
+        key="analysis_section_tabs",
+    )
     visualizer = NetworkVisualizer()
 
-    with tab1:
-        st.markdown("#### Length and Radius Distributions")
-        col1, col2 = st.columns(2, gap="large")
-        with col1:
+    if tab1.open:
+        with tab1:
+            st.markdown("#### Length and radius distributions")
+            col1, col2 = st.columns(2, gap="large")
+            with col1:
+                st.plotly_chart(
+                    visualizer.plot_strand_analysis(
+                        results["network"], results["vertices"], parameters
+                    ),
+                    width="stretch",
+                )
+            with col2:
+                st.plotly_chart(
+                    visualizer.plot_radius_distribution(results["vertices"]), width="stretch"
+                )
+            st.markdown("#### Length-weighted histograms")
+            st.caption("Depth, radius, and inclination distributions weighted by segment length.")
+            try:
+                st.plotly_chart(
+                    visualizer.plot_length_weighted_histograms(
+                        results.get("vertices", {}),
+                        results.get("edges", {}),
+                        results.get("parameters", {}),
+                        number_of_bins=50,
+                    ),
+                    width="stretch",
+                )
+            except Exception as exc:
+                st.info(f"Length-weighted histograms unavailable: {exc}")
+
+    if tab2.open:
+        with tab2:
+            st.markdown("#### Network topology")
+            col1, col2 = st.columns(2, gap="large")
+            with col1:
+                st.plotly_chart(
+                    visualizer.plot_degree_distribution(results["network"]), width="stretch"
+                )
+            with col2:
+                connectivity_stats = pd.DataFrame(build_analysis_connectivity_rows(stats))
+                st.dataframe(connectivity_stats, width="stretch")
+
+    if tab3.open:
+        with tab3:
+            st.markdown("#### Morphometric analysis")
             st.plotly_chart(
-                visualizer.plot_strand_analysis(
-                    results["network"], results["vertices"], parameters
-                ),
+                visualizer.plot_depth_statistics(results["vertices"], results["edges"], parameters),
                 width="stretch",
             )
-        with col2:
-            st.plotly_chart(
-                visualizer.plot_radius_distribution(results["vertices"]), width="stretch"
-            )
-        st.markdown("#### Length-Weighted Histograms")
-        st.caption("Depth, radius, and inclination distributions weighted by segment length.")
-        try:
-            st.plotly_chart(
-                visualizer.plot_length_weighted_histograms(
-                    results.get("vertices", {}),
-                    results.get("edges", {}),
-                    results.get("parameters", {}),
-                    number_of_bins=50,
-                ),
+            col1, col2 = st.columns(2, gap="small")
+            with col1:
+                st.metric(
+                    "Mean tortuosity",
+                    f"{stats.get('mean_tortuosity', 0):.2f}",
+                    help="Average path tortuosity",
+                )
+                st.metric(
+                    "Tortuosity std",
+                    f"{stats.get('tortuosity_std', 0):.2f}",
+                    help="Standard deviation of tortuosity",
+                )
+            with col2:
+                st.metric(
+                    "Fractal dimension",
+                    f"{stats.get('fractal_dimension', 0):.2f}",
+                    help="Complexity of network structure",
+                )
+                st.metric(
+                    "Lacunarity",
+                    f"{stats.get('lacunarity', 0):.2f}",
+                    help="Spatial heterogeneity of the network",
+                )
+
+    if tab4.open:
+        with tab4:
+            st.markdown("#### Complete statistics table")
+            full_stats = pd.DataFrame(build_analysis_full_stats_rows(stats))
+            st.dataframe(
+                full_stats,
                 width="stretch",
+                column_config={
+                    "Metric": st.column_config.TextColumn("Metric", help="Statistic name"),
+                    "Value": st.column_config.TextColumn("Value", help="Computed value"),
+                },
             )
-        except Exception as exc:
-            st.info(f"Length-weighted histograms unavailable: {exc}")
-
-    with tab2:
-        st.markdown("#### Network Topology")
-        col1, col2 = st.columns(2, gap="large")
-        with col1:
-            st.plotly_chart(
-                visualizer.plot_degree_distribution(results["network"]), width="stretch"
+            st.download_button(
+                label="Download statistics CSV",
+                data=full_stats.to_csv(index=False),
+                file_name="network_statistics.csv",
+                mime="text/csv",
             )
-        with col2:
-            connectivity_stats = pd.DataFrame(build_analysis_connectivity_rows(stats))
-            st.dataframe(connectivity_stats, width="stretch")
-
-    with tab3:
-        st.markdown("#### Morphometric Analysis")
-        st.plotly_chart(
-            visualizer.plot_depth_statistics(results["vertices"], results["edges"], parameters),
-            width="stretch",
-        )
-        col1, col2 = st.columns(2, gap="small")
-        with col1:
-            st.metric(
-                "Mean Tortuosity",
-                f"{stats.get('mean_tortuosity', 0):.2f}",
-                help="Average path tortuosity",
-            )
-            st.metric(
-                "Tortuosity Std",
-                f"{stats.get('tortuosity_std', 0):.2f}",
-                help="Standard deviation of tortuosity",
-            )
-        with col2:
-            st.metric(
-                "Fractal Dimension",
-                f"{stats.get('fractal_dimension', 0):.2f}",
-                help="Complexity of network structure",
-            )
-            st.metric(
-                "Lacunarity",
-                f"{stats.get('lacunarity', 0):.2f}",
-                help="Spatial heterogeneity of the network",
-            )
-
-    with tab4:
-        st.markdown("#### Complete Statistics Table")
-        full_stats = pd.DataFrame(build_analysis_full_stats_rows(stats))
-        st.dataframe(
-            full_stats,
-            width="stretch",
-            column_config={
-                "Metric": st.column_config.TextColumn("Metric", help="Statistic name"),
-                "Value": st.column_config.TextColumn("Value", help="Computed value"),
-            },
-        )
-        st.download_button(
-            label="Download Statistics CSV",
-            data=full_stats.to_csv(index=False),
-            file_name="network_statistics.csv",
-            mime="text/csv",
-        )
