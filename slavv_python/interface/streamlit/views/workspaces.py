@@ -69,10 +69,9 @@ def _install_workspace_styles() -> None:
             }
             .ws-summary-label {
                 color: #526c68 !important;
-                font-size: 0.76rem;
+                font-size: 0.85rem;
                 font-weight: 650;
-                letter-spacing: 0.055em;
-                text-transform: uppercase;
+                letter-spacing: 0;
             }
             .ws-summary-value {
                 color: #0b3934 !important;

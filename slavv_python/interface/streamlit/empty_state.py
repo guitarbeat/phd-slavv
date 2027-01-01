@@ -23,7 +23,7 @@ MSG_NEED_NETWORK = (
 def require_processing_results() -> object | None:
     """Return session results, or warn and return None if the user has not run yet."""
     if "processing_results" not in st.session_state:
-        st.warning(MSG_NO_RUN)
+        st.info(MSG_NO_RUN)
         if st.button(
             "Open Processing",
             icon=":material/arrow_forward:",
@@ -41,7 +41,7 @@ def require_edges() -> object | None:
         return None
     typed = normalize_pipeline_result(results)
     if typed.vertices is None or typed.edges is None:
-        st.warning(MSG_NEED_EDGES)
+        st.info(MSG_NEED_EDGES)
         if st.button(
             "Complete through Edges",
             icon=":material/arrow_forward:",
@@ -59,7 +59,7 @@ def require_network() -> object | None:
         return None
     typed = normalize_pipeline_result(results)
     if typed.vertices is None or typed.edges is None or typed.network is None:
-        st.warning(MSG_NEED_NETWORK)
+        st.info(MSG_NEED_NETWORK)
         if st.button(
             "Build the Network",
             icon=":material/arrow_forward:",

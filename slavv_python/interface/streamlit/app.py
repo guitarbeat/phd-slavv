@@ -46,7 +46,7 @@ st.set_page_config(
     page_title="SLAVV - Vascular Vectorization",
     page_icon=":material/hub:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 st.html(
@@ -67,11 +67,11 @@ st.html(
     }
     .section-header {
         font-size: 1.5rem;
-        font-weight: bold;
-        color: #2c3e50;
-        margin-top: 2rem;
+        font-weight: 600;
+        color: #163c38;
+        margin-top: 1.25rem;
         margin-bottom: 1rem;
-        border-bottom: 2px solid #3498db;
+        border-bottom: 1px solid #c9dad7;
         padding-bottom: 0.5rem;
         text-wrap: balance;
     }
@@ -126,6 +126,7 @@ st.html(
     }
     @media (prefers-color-scheme: dark) {
         .main-header { color: #e3efed; }
+        .section-header { color: #e3efed; border-bottom-color: #2f4a46; }
     }
     /* UI Polish: Tabular numbers for all tables */
     table {

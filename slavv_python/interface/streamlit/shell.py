@@ -88,7 +88,7 @@ def _render_sidebar_context() -> None:
     summary = summarize_workflow(st.session_state)
     workspace = workspace_view_from_session(st.session_state, summary=summary)
     st.sidebar.divider()
-    st.sidebar.caption("CURRENT WORKSPACE")
+    st.sidebar.caption("Current workspace")
     st.sidebar.markdown(f"**{summary.dataset_name}**")
     source_label = {
         "live": "Live processing run",
