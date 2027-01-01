@@ -81,10 +81,6 @@ def _install_workspace_styles() -> None:
                 line-height: 1.2;
                 margin-top: 0.15rem;
             }
-            .ws-summary-item.complete { border-top: 3px solid #18856f; }
-            .ws-summary-item.partial { border-top: 3px solid #d68a25; }
-            .ws-summary-item.running { border-top: 3px solid #2f6fdb; }
-            .ws-summary-item.active { border-top: 3px solid #795bbd; }
             .ws-stage-track {
                 display: grid;
                 grid-template-columns: repeat(4, minmax(0, 1fr));
